@@ -1,7 +1,7 @@
 addSbtPlugin("com.codecommit"               %% "sbt-github-packages"  % "0.5.3")
 addSbtPlugin("org.scalameta"                %% "sbt-scalafmt"         % "2.5.2")
 addSbtPlugin("org.playframework"            %% "sbt-plugin"           % "3.0.12")
-addSbtPlugin("org.scoverage"                %% "sbt-scoverage"        % "2.4.4")
+addSbtPlugin("org.scoverage"                %% "sbt-scoverage"        % "2.4.5")
 addSbtPlugin("com.disneystreaming.smithy4s" %% "smithy4s-sbt-codegen" % "0.18.60")
 addSbtPlugin("com.lucidchart"                % "sbt-cross"            % "4.0")
 addSbtPlugin("com.github.sbt"                % "sbt-jmh"              % "0.4.9")
