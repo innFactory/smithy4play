@@ -20,9 +20,9 @@ object Dependencies {
   val alloyOpenapi       = "com.disneystreaming.alloy"    %% "alloy-openapi"             % "0.3.42"
   val smithyOpenapi      = "software.amazon.smithy"        % "smithy-openapi"            % "1.75.1"
 
-  val opentelemetryBOM      = "io.opentelemetry" % "opentelemetry-bom"       % "1.68.0"
+  val opentelemetryBOM      = "io.opentelemetry" % "opentelemetry-bom"       % "1.69.0"
   val opentelemetryBOMAlpha = "io.opentelemetry" % "opentelemetry-bom-alpha" % "1.53.0-alpha"
-  val opentelemetryAPI      = "io.opentelemetry" % "opentelemetry-api"       % "1.68.0"
+  val opentelemetryAPI      = "io.opentelemetry" % "opentelemetry-api"       % "1.69.0"
 
   // val testTraits    =
   //   "software.amazon.smithy" % "smithy-protocol-test-traits" % smithyVersion
