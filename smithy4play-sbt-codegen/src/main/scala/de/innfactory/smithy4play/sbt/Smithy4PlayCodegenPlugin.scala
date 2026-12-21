@@ -13,6 +13,10 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
     val smithy4playRegistryPackage   = settingKey[String]("Package for the generated registry")
     val smithy4playRegistryName      = settingKey[String]("Name of the generated registry object")
     val smithy4playRegistryOutputDir = settingKey[File]("Output directory for the generated registry")
+    val smithy4playRegistryClasspath = taskKey[Seq[File]](
+      "Classpath scanned for controllers and services (default: full compile classpath). It may be narrowed to speed " +
+        "up the scan, but must keep the smithy4s and smithy4play jars: their types are the supertypes the scan resolves."
+    )
   }
 
   import autoImport.*
@@ -68,22 +72,18 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
     registryName: String,
     outputDir: File,
     fullClasspath: Seq[File],
+    scanClasspath: Seq[File],
     scalaInst: xsbti.compile.ScalaInstance
-  ): Unit = {
+  ): Boolean = {
     val registrySourceFile = new File(
       outputDir,
       registryPackage.replace('.', '/') + "/" + registryName + ".scala"
     )
 
-    val allClasspathEntries = classesDir +: fullClasspath
-
-    // First, scan for controllers
-    val controllers = ControllerScanner.scan(allClasspathEntries)
-
-    // Then, scan for all services and filter to only those matching controllers
-    val allServices = ServiceScanner.scan(allClasspathEntries)
-    val matched     = ControllerScanner.matchControllersToServices(controllers, allServices)
-    val services    = matched.flatMap(_._2) // Only services that have matching controllers
+    log.info("[smithy4play-codegen] Scanning the classpath for controllers and services")
+    val (controllers, allServices) = RegistryScanner.scan(scanClasspath)
+    val matched                    = ControllerScanner.matchControllersToServices(controllers, allServices)
+    val services                   = matched.flatMap(_._2) // Only services that have matching controllers
 
     // Generate the new content to compare
     val newContent = RegistryGenerator.generateContent(
@@ -129,13 +129,48 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
 
       // Compile the registry immediately so it's available for tests
       compileRegistry(log, outputFile, classesDir, fullClasspath, scalaInst)
+    } else {
+      // An unchanged source whose class is missing or older was not compiled (failed or interrupted dotc).
+      val registryClass = new File(classesDir, registryPackage.replace('.', '/') + "/" + registryName + "$.class")
+      if (!registryClass.exists() || registryClass.lastModified < registrySourceFile.lastModified)
+        compileRegistry(log, registrySourceFile, classesDir, fullClasspath, scalaInst)
+      else true
     }
+  }
+
+  /** Changes whenever the registry may differ: a new compilation, another plugin version, other settings or a changed
+    * dependency on the scanned classpath.
+    */
+  private def registryFingerprint(
+    analysis: xsbti.compile.CompileAnalysis,
+    classesDir: File,
+    registryPath: String,
+    scanClasspath: Seq[File]
+  ): String = {
+    val lastCompilation = analysis.readCompilations().getAllCompilations.map(_.getStartTime).foldLeft(0L)(math.max)
+    val pluginJar       = Option(getClass.getProtectionDomain.getCodeSource).map(_.getLocation.toString).getOrElse("")
+    val ownClasses      = classesDir.getCanonicalFile
+    val entries         = scanClasspath.filterNot(_.getCanonicalFile == ownClasses).map { entry =>
+      if (entry.isDirectory) {
+        val files = (PathFinder(entry) ** "*.class").get()
+        s"${entry.getAbsolutePath}:${files.size}:${files.map(_.lastModified).foldLeft(0L)(math.max)}"
+      } else s"${entry.getAbsolutePath}:${entry.lastModified}:${entry.length}"
+    }
+    val input           = (Seq(lastCompilation.toString, pluginJar, registryPath) ++ entries).mkString("\n")
+    java.security.MessageDigest
+      .getInstance("SHA-256")
+      .digest(input.getBytes("UTF-8"))
+      .map("%02x".format(_))
+      .mkString
   }
 
   override def projectSettings: Seq[Setting[_]] = Seq(
     smithy4playRegistryPackage   := "generated",
     smithy4playRegistryName      := "Smithy4PlayGeneratedRegistry",
     smithy4playRegistryOutputDir := (Compile / sourceManaged).value,
+    smithy4playRegistryClasspath := (Compile / classDirectory).value +: (Compile / dependencyClasspath).value.map(
+      _.data
+    ),
 
     // After compilation, generate and compile the registry
     Compile / compile := {
@@ -146,17 +181,34 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
       val registryName    = smithy4playRegistryName.value
       val outputDir       = smithy4playRegistryOutputDir.value
       val fullClasspath   = (Compile / dependencyClasspath).value.map(_.data)
+      val scanClasspath   = smithy4playRegistryClasspath.value
       val scalaInst       = Keys.scalaInstance.value
+      val compiled        = (Compile / compileIncremental).value.hasModified
+      val markerFile      = streams.value.cacheDirectory / "smithy4play-registry-fingerprint"
 
-      generateAndCompileRegistry(
-        log,
-        classesDir,
-        registryPackage,
-        registryName,
-        outputDir,
-        fullClasspath,
-        scalaInst
-      )
+      val registryPath  = registryPackage.replace('.', '/') + "/" + registryName
+      val fingerprint   = registryFingerprint(analysis, classesDir, registryPath, scanClasspath)
+      val registryReady = new File(outputDir, registryPath + ".scala").exists() &&
+        new File(classesDir, registryPath + "$.class").exists() &&
+        markerFile.exists() && IO.read(markerFile) == fingerprint
+
+      // The fingerprint is written only after a successful run, so an interrupted or failed one is repeated.
+      if (compiled || !registryReady) {
+        IO.delete(markerFile)
+        val ok = generateAndCompileRegistry(
+          log,
+          classesDir,
+          registryPackage,
+          registryName,
+          outputDir,
+          fullClasspath,
+          scanClasspath,
+          scalaInst
+        )
+        if (ok) IO.write(markerFile, fingerprint)
+      } else {
+        log.debug("[smithy4play-codegen] Registry is up to date, scan skipped")
+      }
 
       analysis
     }

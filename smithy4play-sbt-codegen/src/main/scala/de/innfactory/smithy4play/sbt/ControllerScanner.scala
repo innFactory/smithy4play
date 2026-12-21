@@ -1,6 +1,6 @@
 package de.innfactory.smithy4play.sbt
 
-import io.github.classgraph.{ ClassGraph, ClassInfo, ScanResult }
+import io.github.classgraph.{ ClassInfo, ScanResult }
 
 import java.io.File
 import scala.jdk.CollectionConverters.*
@@ -15,40 +15,27 @@ case class ScannedController(
 
 object ControllerScanner {
 
-  def scan(classpathEntries: Seq[File]): List[ScannedController] = {
-    val existingPaths = classpathEntries.filter(_.exists()).map(_.getAbsolutePath)
-    if (existingPaths.isEmpty) {
-      return Nil
-    }
+  def scan(classpathEntries: Seq[File]): List[ScannedController] =
+    RegistryScanner.withScanResult(classpathEntries)(fromScanResult).getOrElse(Nil)
 
-    var scanResult: ScanResult = null
-    try {
-      scanResult = new ClassGraph()
-        .overrideClasspath(existingPaths: _*)
-        .enableClassInfo()
-        .scan()
+  def fromScanResult(scanResult: ScanResult): List[ScannedController] = {
+    val controllerClasses = scanResult
+      .getClassesImplementing("de.innfactory.smithy4play.routing.controller.AutoRoutableController")
+      .asScala
+      .toList
 
-      val controllerClasses = scanResult
-        .getClassesImplementing("de.innfactory.smithy4play.routing.controller.AutoRoutableController")
-        .asScala
-        .toList
+    val controllerTraitClasses = scanResult
+      .getClassesImplementing("de.innfactory.smithy4play.routing.Controller")
+      .asScala
+      .toList
 
-      val controllerTraitClasses = scanResult
-        .getClassesImplementing("de.innfactory.smithy4play.routing.Controller")
-        .asScala
-        .toList
+    val allControllerClasses = (controllerClasses ++ controllerTraitClasses)
+      .groupBy(_.getName)
+      .values
+      .map(_.head)
+      .toList
 
-      val allControllerClasses = (controllerClasses ++ controllerTraitClasses)
-        .groupBy(_.getName)
-        .values
-        .map(_.head)
-        .toList
-
-      allControllerClasses.flatMap(classInfoToController)
-    } finally
-      if (scanResult != null) {
-        scanResult.close()
-      }
+    allControllerClasses.flatMap(classInfoToController)
   }
 
   private def classInfoToController(classInfo: ClassInfo): Option[ScannedController] = {
