@@ -15,7 +15,9 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
     val smithy4playRegistryOutputDir = settingKey[File]("Output directory for the generated registry")
     val smithy4playRegistryClasspath = taskKey[Seq[File]](
       "Classpath scanned for controllers and services (default: full compile classpath). It may be narrowed to speed " +
-        "up the scan, but must keep the smithy4s and smithy4play jars: their types are the supertypes the scan resolves."
+        "up the scan, but must keep the smithy4s and smithy4play jars: their types are the supertypes the scan resolves. " +
+        "Derive it from dependencyClasspath/internalDependencyClasspath; fullClasspath or exportedProducts depend on " +
+        "compile and would create a cycle."
     )
   }
 
@@ -148,7 +150,17 @@ object Smithy4PlayCodegenPlugin extends AutoPlugin {
     scanClasspath: Seq[File]
   ): String = {
     val lastCompilation = analysis.readCompilations().getAllCompilations.map(_.getStartTime).foldLeft(0L)(math.max)
-    val pluginJar       = Option(getClass.getProtectionDomain.getCodeSource).map(_.getLocation.toString).getOrElse("")
+    // Path and mtime: a publishLocal of the same version also counts as another plugin.
+    val pluginJar       = Option(getClass.getProtectionDomain.getCodeSource)
+      .flatMap(source => Option(source.getLocation))
+      .map { location =>
+        scala.util
+          .Try(new File(location.toURI))
+          .toOption
+          .map(jar => s"${jar.getAbsolutePath}:${jar.lastModified}")
+          .getOrElse(location.toString)
+      }
+      .getOrElse("")
     val ownClasses      = classesDir.getCanonicalFile
     val entries         = scanClasspath.filterNot(_.getCanonicalFile == ownClasses).map { entry =>
       if (entry.isDirectory) {
