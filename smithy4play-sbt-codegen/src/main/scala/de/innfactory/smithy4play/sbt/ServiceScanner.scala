@@ -1,6 +1,6 @@
 package de.innfactory.smithy4play.sbt
 
-import io.github.classgraph.{ ClassGraph, ClassInfo, ScanResult }
+import io.github.classgraph.{ ClassInfo, ScanResult }
 
 import java.io.File
 import scala.jdk.CollectionConverters.*
@@ -14,31 +14,16 @@ case class ScannedService(
 
 object ServiceScanner {
 
-  def scan(classpathEntries: Seq[File]): List[ScannedService] = {
-    val existingPaths = classpathEntries.filter(_.exists()).map(_.getAbsolutePath)
-    if (existingPaths.isEmpty) {
-      return Nil
-    }
+  def scan(classpathEntries: Seq[File]): List[ScannedService] =
+    RegistryScanner.withScanResult(classpathEntries)(fromScanResult).getOrElse(Nil)
 
-    var scanResult: ScanResult = null
-    try {
-      scanResult = new ClassGraph()
-        .overrideClasspath(existingPaths: _*)
-        .enableClassInfo()
-        .scan()
-
-      val serviceClasses = scanResult
-        .getClassesImplementing("smithy4s.Service")
-        .asScala
-        .toList
-        .filter(_.getName.endsWith("Gen$"))
-
-      serviceClasses.flatMap(classInfoToService)
-    } finally
-      if (scanResult != null) {
-        scanResult.close()
-      }
-  }
+  def fromScanResult(scanResult: ScanResult): List[ScannedService] =
+    scanResult
+      .getClassesImplementing("smithy4s.Service")
+      .asScala
+      .toList
+      .filter(_.getName.endsWith("Gen$"))
+      .flatMap(classInfoToService)
 
   private def classInfoToService(classInfo: ClassInfo): Option[ScannedService] = {
     val fullName = classInfo.getName
