@@ -42,18 +42,19 @@ class SmithyPlayEndpoint[Alg[_[_, _, _, _, _]], F[_] <: ContextRoute[_], Op[_, _
           )
         }
 
-        implicit val epContentType: ContentType = ContentType(request.contentType.getOrElse(serviceContentType))
-        val result                              = for {
-          pathParams        <- getPathParams(v1, httpEp)
-          metadata           = getMetadata(pathParams, v1)
-          input             <- getInput(request, metadata)
-          endpointLogic      = impl(endpoint.wrap(input))
-                                 .asInstanceOf[Kleisli[RouteResult, RoutingContext, O]]
-                                 .map(mapToEndpointResult(httpEp.code))
-          chainedMiddlewares = middleware.foldRight(endpointLogic)((a, b) => a.middleware(b.run))
-          res               <-
-            chainedMiddlewares.run(RoutingContext.fromRequest(request, serviceHints, endpointHints, v1))
-        } yield res
+        implicit val epContentType: ContentType                                     = ContentType(request.contentType.getOrElse(serviceContentType))
+        // Decoding runs inside the middleware chain, so middlewares also see requests rejected as invalid
+        val endpointLogic: Kleisli[RouteResult, RoutingContext, HttpResponse[Blob]] = Kleisli { context =>
+          for {
+            pathParams <- getPathParams(v1, httpEp)
+            input      <- getInput(request, getMetadata(pathParams, v1))
+            output     <- impl(endpoint.wrap(input)).asInstanceOf[Kleisli[RouteResult, RoutingContext, O]].run(context)
+          } yield mapToEndpointResult(httpEp.code)(output)
+        }
+        val chainedMiddlewares                                                      =
+          middleware.foldRight(endpointLogic)((a, b) => a.middleware(b.run))
+        val result                                                                  =
+          chainedMiddlewares.run(RoutingContext.fromRequest(request, serviceHints, endpointHints, v1))
         result.value.map {
           case Left(value)  => handleFailure(value)
           case Right(value) => handleSuccess(value)

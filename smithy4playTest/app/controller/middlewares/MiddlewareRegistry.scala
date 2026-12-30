@@ -5,11 +5,18 @@ import de.innfactory.smithy4play.middleware.{ MiddlewareBase, MiddlewareRegistry
 import javax.inject.Inject
 
 class MiddlewareRegistry @Inject() (
+  errorRecordingMiddleware: ErrorRecordingMiddleware,
   disableAbleMiddleware: DisableAbleMiddleware,
   testMiddlewareImpl: TestMiddlewareImpl,
   validateAuthMiddleware: ValidateAuthMiddleware,
   changeStatusCodeMiddleware: ChangeStatusCodeMiddleware
 ) extends MiddlewareRegistryBase {
   override val middlewares: Seq[MiddlewareBase] =
-    Seq(disableAbleMiddleware, testMiddlewareImpl, validateAuthMiddleware, changeStatusCodeMiddleware)
+    Seq(
+      errorRecordingMiddleware,
+      disableAbleMiddleware,
+      testMiddlewareImpl,
+      validateAuthMiddleware,
+      changeStatusCodeMiddleware
+    )
 }
