@@ -1,3 +1,4 @@
+import controller.middlewares.ErrorRecordingMiddleware
 import controller.models.TestError
 import de.innfactory.smithy4play.client.GenericAPIClient.EnhancedGenericAPIClient
 import de.innfactory.smithy4play.client.SmithyPlayTestUtils._
@@ -142,6 +143,19 @@ class TestControllerTest extends TestBase {
         ).get
 
       status(future) mustBe 400
+    }
+
+    "pass requests rejected while decoding through the middlewares" in {
+      val recorder               = app.injector.instanceOf[ErrorRecordingMiddleware]
+      recorder.lastError.set(None)
+      val future: Future[Result] =
+        route(
+          app,
+          FakeRequest("GET", "/query?WrongQuery=thisIsATestQuery")
+        ).get
+
+      status(future) mustBe 400
+      recorder.lastError.get() mustBe Some(("/query", 400))
     }
 
     "route to Health Endpoint" in {
